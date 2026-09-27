@@ -25,12 +25,21 @@ ${PERSONAL_DETAILS_HEADING}     //h6[normalize-space()="Personal Details"]
 ${EMPLOYEE_INFORMATION_HEADING}    //h5[normalize-space()="Employee Information"]
 ${SEARCH_BUTTON}                //button[normalize-space()="Search"]
 
+${ADD_EMPLOYEE_PATH}            /pim/addEmployee
+${FIELD_MESSAGE}                .oxd-input-group__message
+
 *** Keywords ***
 Go To Add Employee Page
     Open Page    ${ORANGEHRM_BASE_URL}/web/index.php/pim/addEmployee
     Wait Until Add Employee Page Is Ready
 
 Wait Until Add Employee Page Is Ready
+    # The form becomes visible before the application finishes bootstrapping it,
+    # and the bootstrap renders a .oxd-form-loader over the form that intercepts
+    # pointer events. The loader appears while or after the form is rendered, so
+    # readiness is only declared once the form is visible AND the overlay that
+    # covers it has cleared. Gating on the overlay before the form exists would
+    # pass trivially against the empty shell the SPA serves at commit time.
     Wait For Elements State
     ...    ${ADD_EMPLOYEE_HEADING}
     ...    visible
@@ -50,6 +59,8 @@ Wait Until Add Employee Page Is Ready
     ...    ${SAVE_BUTTON}
     ...    visible
     ...    timeout=30s
+
+    Wait For No Loading Overlay    timeout=60s
 
 Verify Add Employee Page Displayed
     Wait Until Add Employee Page Is Ready
@@ -107,6 +118,10 @@ Ensure Create Login Details Enabled
     ${toggle_state}=    Get Checkbox State    ${CREATE_LOGIN_CHECKBOX}
 
     IF    not ${toggle_state}
+        # The switch lives inside the form, so it is covered by the same
+        # .oxd-form-loader that intercepts pointer events. Clear the overlay
+        # first or the click is swallowed and the login section never opens.
+        Wait For No Loading Overlay    timeout=60s
         Click    ${CREATE_LOGIN_TOGGLE}
 
         Wait For Elements State
@@ -153,12 +168,97 @@ Enter Confirm Employee Password
     ...    $password
 
 Click Add Employee Save
-    Wait For Elements State
-    ...    ${SAVE_BUTTON}
-    ...    visible
-    ...    timeout=30s
+    [Documentation]    Submits the Add Employee form and synchronizes with the
+    ...    save transition before returning.
+    ...
+    ...    The Save control reports itself visible while the form is still
+    ...    covered by the application's save overlay, and a click issued in that
+    ...    window is swallowed instead of submitting the form. The form would then
+    ...    never produce an outcome and the caller's assertion would wait out its
+    ...    full timeout against a page that cannot change any more.
+    ...
+    ...    The click is therefore only issued once no overlay is blocking the
+    ...    form, and the click is followed by a wait for a definite application
+    ...    outcome. A click that produces no outcome at all is re-issued, bounded
+    ...    by ${max_attempts}, until the application either navigates away
+    ...    (accepted) or renders field validation messages (rejected). The test
+    ...    assertions are untouched: this only guarantees the submission was
+    ...    actually delivered.
+    [Arguments]    ${max_attempts}=3    ${transition_timeout}=45s
 
-    Click    ${SAVE_BUTTON}
+    FOR    ${attempt}    IN RANGE    1    ${max_attempts}
+        Wait For No Loading Overlay    timeout=60s
+        Wait For Elements State
+        ...    ${SAVE_BUTTON}
+        ...    visible
+        ...    timeout=30s
+
+        # On the final attempt the click is not guarded, so a genuine failure
+        # surfaces as a real error instead of being retried away.
+        IF    ${attempt} < ${max_attempts}
+            Run Keyword And Ignore Error    Click    ${SAVE_BUTTON}
+        ELSE
+            Click    ${SAVE_BUTTON}
+        END
+
+        ${produced_outcome}=    Run Keyword And Return Status
+        ...    Wait For Save Transition
+        ...    timeout=${transition_timeout}
+
+        IF    ${produced_outcome}
+            ${outcome}=    Get Save Transition Outcome
+            ${confirmation}=    Catenate
+            ...    Save submitted on attempt ${attempt} of ${max_attempts} and the application reported ${outcome}.
+            Log    ${confirmation}
+            RETURN
+        END
+
+        ${retry_reason}=    Set Variable
+        ...    Save attempt ${attempt} of ${max_attempts} produced neither a navigation nor a validation message; the submit was not delivered. Re-issuing the click.
+        Log    ${retry_reason}
+    END
+
+    Fail
+    ...    The Save click produced neither a navigation nor a validation message
+    ...    within ${max_attempts} attempts.
+
+Get Save Transition Script
+    [Documentation]    Builds the predicate that reports how the application
+    ...    responded to the last submitted Add Employee form. Returns
+    ...    'transitioned' when the application has navigated away from the form
+    ...    (the save was accepted) and 'validated' when it has rendered field
+    ...    validation messages (the save was rejected). Before either happens the
+    ...    predicate returns ${fallback}, which is falsy when the script is used
+    ...    to wait and a readable marker when it is used to report the state.
+    [Arguments]    ${fallback}=
+    ${script}=    Catenate    SEPARATOR=
+    ...    () => {
+    ...    if (!location.pathname.includes('${ADD_EMPLOYEE_PATH}')) { return 'transitioned'; }
+    ...    if (document.querySelectorAll('${FIELD_MESSAGE}').length > 0) { return 'validated'; }
+    ...    return '${fallback}';
+    ...    }
+    RETURN    ${script}
+
+Get Save Transition Outcome
+    [Documentation]    Reports the application's current response to the last
+    ...    submitted Add Employee form without waiting: 'transitioned',
+    ...    'validated', or 'pending'.
+    ${script}=    Get Save Transition Script    pending
+    ${outcome}=    Evaluate JavaScript    ${EMPTY}    ${script}
+    RETURN    ${outcome}
+
+Wait For Save Transition
+    [Documentation]    Blocks until the application has committed to an outcome
+    ...    for the last submitted Add Employee form: it either navigated away from
+    ...    the form, which means the save was accepted, or it rendered field
+    ...    validation messages, which means the save was rejected. Fails when
+    ...    neither happens within ${timeout}.
+    [Arguments]    ${timeout}=45s
+    ${script}=    Get Save Transition Script
+    Wait For Function
+    ...    ${script}
+    ...    timeout=${timeout}
+    ...    message=Save produced neither a navigation nor a validation message after ${timeout}
 
 Verify Employee Saved Successfully
     Wait For Elements State
