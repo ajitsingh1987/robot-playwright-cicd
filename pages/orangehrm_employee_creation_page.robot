@@ -27,6 +27,14 @@ ${SEARCH_BUTTON}                //button[normalize-space()="Search"]
 
 ${ADD_EMPLOYEE_PATH}            /pim/addEmployee
 ${FIELD_MESSAGE}                .oxd-input-group__message
+${INPUT_GROUP}                  .oxd-input-group
+${USERNAME_FIELD_LABEL}         Username
+${USERNAME_TAKEN_MESSAGE}       Username already exists
+${EMPLOYEE_FORM_CSS}            .orangehrm-employee-form
+# Number of consecutive animation frames a rejection must be observed on before
+# it is accepted as real. The predicate is polled once per frame, so this is a
+# frame-based re-check, not a fixed sleep.
+${REJECTION_PERSISTENCE_FRAMES}  2
 
 *** Keywords ***
 Go To Add Employee Page
@@ -179,8 +187,11 @@ Click Add Employee Save
     ...
     ...    The click is therefore only issued once no overlay is blocking the
     ...    form, and the click is followed by a wait for a definite application
-    ...    outcome. A click that produces no outcome at all is re-issued, bounded
-    ...    by ${max_attempts}, until the application either navigates away
+    ...    outcome. The retry only engages when NEITHER a navigation NOR a real
+    ...    rejection is observed, so a transient or incidental validation
+    ...    message can no longer be mistaken for a rejection and short-circuit
+    ...    the retry. A click that produces no outcome at all is re-issued,
+    ...    bounded by ${max_attempts}, until the application either navigates away
     ...    (accepted) or renders field validation messages (rejected). The test
     ...    assertions are untouched: this only guarantees the submission was
     ...    actually delivered.
@@ -226,16 +237,58 @@ Get Save Transition Script
     [Documentation]    Builds the predicate that reports how the application
     ...    responded to the last submitted Add Employee form. Returns
     ...    'transitioned' when the application has navigated away from the form
-    ...    (the save was accepted) and 'validated' when it has rendered field
-    ...    validation messages (the save was rejected). Before either happens the
-    ...    predicate returns ${fallback}, which is falsy when the script is used
-    ...    to wait and a readable marker when it is used to report the state.
+    ...    (the save was accepted).
+    ...
+    ...    'validated' is returned ONLY when the rejection is real, never on the
+    ...    mere presence of a message container. A rejection requires one of:
+    ...
+    ...    1. The Username input group's scoped "${USERNAME_TAKEN_MESSAGE}"
+    ...       validation, matched by label so it cannot be confused with any
+    ...       other field.
+    ...    2. A ${FIELD_MESSAGE} carrying NON-EMPTY text that belongs to an
+    ...       input group the Add Employee form itself owns (inside
+    ...       ${EMPLOYEE_FORM_CSS}). The original predicate counted any message
+    ...       container anywhere in the document, including the empty
+    ...       containers the application renders as form markup, which is what
+    ...       let an incidental container be read as a rejection. A populated
+    ...       group is a sufficient signal, but it is deliberately not a
+    ...       necessary one: required-field validation renders its message on a
+    ...       field that is still empty, so requiring a value would discard the
+    ...       legitimate "Required" rejections.
+    ...    3. That evidence must survive a second, independent evaluation. The
+    ...       predicate is polled on animation frames, so a rejection only counts
+    ...       once it has been observed on ${REJECTION_PERSISTENCE_FRAMES}
+    ...       consecutive frames. This is a deterministic re-check tied to real
+    ...       rendering frames and uses no fixed sleep.
+    ...
+    ...    A transient, empty or out-of-form message therefore leaves the
+    ...    predicate falsy, so the caller keeps waiting and its bounded retry can
+    ...    still re-issue the click instead of reporting a rejection that never
+    ...    happened. Before any of this the predicate returns ${fallback}.
     [Arguments]    ${fallback}=
     ${script}=    Catenate    SEPARATOR=
     ...    () => {
     ...    if (!location.pathname.includes('${ADD_EMPLOYEE_PATH}')) { return 'transitioned'; }
-    ...    if (document.querySelectorAll('${FIELD_MESSAGE}').length > 0) { return 'validated'; }
+    ...    const form = document.querySelector('${EMPLOYEE_FORM_CSS}');
+    ...    if (!form) { window.qaRejectionFrames = 0; return '${fallback}'; }
+    ...    const groups = Array.from(form.querySelectorAll('${INPUT_GROUP}'));
+    ...    const rejected = groups.filter((group) => {
+    ...    const message = group.querySelector('${FIELD_MESSAGE}');
+    ...    return !!message && message.textContent.trim() !== '';
+    ...    });
+    ...    const usernameTaken = groups.some((group) => {
+    ...    const label = group.querySelector('label');
+    ...    return !!label
+    ...    && label.textContent.replace(/\s+/g, ' ').trim() === '${USERNAME_FIELD_LABEL}'
+    ...    && group.textContent.includes('${USERNAME_TAKEN_MESSAGE}');
+    ...    });
+    ...    if (!usernameTaken && rejected.length === 0) {
+    ...    window.qaRejectionFrames = 0;
     ...    return '${fallback}';
+    ...    }
+    ...    window.qaRejectionFrames = (window.qaRejectionFrames || 0) + 1;
+    ...    if (window.qaRejectionFrames < ${REJECTION_PERSISTENCE_FRAMES}) { return '${fallback}'; }
+    ...    return 'validated';
     ...    }
     RETURN    ${script}
 
@@ -250,9 +303,11 @@ Get Save Transition Outcome
 Wait For Save Transition
     [Documentation]    Blocks until the application has committed to an outcome
     ...    for the last submitted Add Employee form: it either navigated away from
-    ...    the form, which means the save was accepted, or it rendered field
-    ...    validation messages, which means the save was rejected. Fails when
-    ...    neither happens within ${timeout}.
+    ...    the form, which means the save was accepted, or it rendered a real
+    ...    field validation message, which means the save was rejected. See
+    ...    Get Save Transition Script for what qualifies as a real rejection.
+    ...    Fails when neither happens within ${timeout}, which is what lets the
+    ...    caller's bounded retry re-issue the click.
     [Arguments]    ${timeout}=45s
     ${script}=    Get Save Transition Script
     Wait For Function
