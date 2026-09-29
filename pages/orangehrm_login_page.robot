@@ -1,6 +1,7 @@
 *** Settings ***
 Library    Browser
 Variables    ../variables/urls.py
+Resource    ../resources/browser.resource
 
 *** Variables ***
 ${LOGIN_USERNAME}       input[name="username"]
@@ -15,9 +16,25 @@ Go To OrangeHRM Login Page
     Wait Until Login Page Is Ready
 
 Wait Until Login Page Is Ready
-    Wait For Elements State    ${LOGIN_USERNAME}    visible    timeout=60s
-    Wait For Elements State    ${LOGIN_PASSWORD}    visible    timeout=60s
-    Wait For Elements State    ${LOGIN_BUTTON}    visible    timeout=30s
+    # The login form is purely client-rendered: the server ships only a ~3.4 KB
+    # shell whose <div id="app"> holds an unrendered <auth-login> element, and
+    # the form appears only once the Vue bundles mount. document.readyState and
+    # "#app has children" both fire before the form exists, and the application
+    # renders no loader to wait on, so the form's own presence is the only
+    # trustworthy readiness signal.
+    #
+    # The application also fails silently: a hung or aborted bundle leaves the
+    # correct page title with a blank body, zero .orangehrm/.oxd elements and no
+    # error text, and that state never resolves. Gating on the username field
+    # with a bounded reload retry recovers that stall instead of failing the
+    # test on a page that can no longer change.
+    Wait For Application Ready    ${LOGIN_USERNAME}
+
+    # The username, password field and Login button mount in the same tick, so
+    # these are presence confirmations rather than independent waits; they keep
+    # a real failure reported against the specific missing control.
+    Wait For Elements State    ${LOGIN_PASSWORD}    visible    timeout=${BOOTSTRAP_POLL_BUDGET}
+    Wait For Elements State    ${LOGIN_BUTTON}    visible    timeout=${BOOTSTRAP_POLL_BUDGET}
 
 Open Login Page And Wait For Username Field
     Go To OrangeHRM Login Page
@@ -50,7 +67,12 @@ Login With Credentials
     Click Login
 
 Wait Until Dashboard Is Ready
-    Wait For Elements State    ${DASHBOARD_HEADING}    visible    timeout=90s
+    # The dashboard is reached by SPA navigation, but it is still the same
+    # client-rendered bundle: a stalled bootstrap there looks exactly like the
+    # login stall (correct URL, blank body, no loader), so it gets the same
+    # recovering readiness wait. A reload re-requests the dashboard route, which
+    # is safe because it preserves the authenticated session cookie.
+    Wait For Application Ready    ${DASHBOARD_HEADING}
 
 Verify Dashboard Page Contains
     [Arguments]    ${expected_dashboard_text}
@@ -116,10 +138,7 @@ Navigate To Admin Page
     Click    //a[normalize-space()="Admin"]
 
 Verify Admin Page Displayed
-    Wait For Elements State
-    ...    //h5[normalize-space()="System Users"]
-    ...    visible
-    ...    timeout=60s
+    Wait For Application Ready    //h5[normalize-space()="System Users"]
 
     ${url}=    Get Url
     Should Contain    ${url}    /admin/viewSystemUsers

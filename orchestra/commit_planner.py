@@ -135,6 +135,7 @@ class CommitPlanner:
         resources: Optional[List[str]] = None,
         variables: Optional[List[str]] = None,
         data_files: Optional[List[str]] = None,
+        framework_files: Optional[List[str]] = None,
         enhancement: Optional[str] = None,
         dry_run: bool = False,
     ) -> CommitPlan:
@@ -142,12 +143,22 @@ class CommitPlanner:
 
         The commit may only proceed when EVERY mandatory gate passes; otherwise the
         plan is unsafe and Git Delivery MUST refuse.
+
+        `framework_files` declares delivery-framework paths (see
+        orchestra.change_intel.FRAMEWORK_PREFIXES) as support for this delivery.
+        They are staged as SHARED_SUPPORT, never silently swept in: an undeclared
+        framework change is still UNRELATED and blocks the commit.
         """
         changeset = changeset or build_changeset(
             requirement, test_file, page_objects, resources, variables, data_files
         )
         status = git.status()
-        report = self.classifier.classify(status.entries, changeset=changeset, requirement=requirement)
+        report = self.classifier.classify(
+            status.entries,
+            changeset=changeset,
+            requirement=requirement,
+            framework_files=framework_files,
+        )
         message = compose_commit_message(requirement, automation_mode, enhancement)
         deleted_files = [e.path for e in status.entries if e.is_deleted]
 

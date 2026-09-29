@@ -1,6 +1,7 @@
 *** Settings ***
 Library    Browser
 Variables    ../variables/urls.py
+Resource    ../resources/browser.resource
 
 *** Variables ***
 ${FORGOT_PASSWORD_LINK}       p.orangehrm-login-forgot-header
@@ -23,10 +24,11 @@ Click Forgot Password Link
     Wait Until Forgot Password Page Is Ready
 
 Wait Until Forgot Password Page Is Ready
-    Wait For Elements State
-    ...    ${FORGOT_PASSWORD_TITLE}
-    ...    visible
-    ...    timeout=60s
+    # The reset view is rendered by the same client-rendered SPA as the login
+    # form, so it inherits the same silent bootstrap stall: a hung bundle leaves
+    # the correct route with a blank body and no loader to wait on. The page
+    # title is the readiness signal and a reload is the recovery.
+    Wait For Application Ready    ${FORGOT_PASSWORD_TITLE}
 
     ${url}=    Get Url
     Should Contain    ${url}    requestPasswordResetCode
@@ -35,10 +37,7 @@ Verify Forgot Password Page Open
     Wait Until Forgot Password Page Is Ready
 
 Verify Reset Password Page Displayed
-    Wait For Elements State
-    ...    ${FORGOT_PASSWORD_TITLE}
-    ...    visible
-    ...    timeout=60s
+    Wait For Application Ready    ${FORGOT_PASSWORD_TITLE}
 
     ${heading}=    Get Text    ${FORGOT_PASSWORD_TITLE}
     Should Be Equal    ${heading}    Reset Password
@@ -96,10 +95,7 @@ Verify Required Reset Password Username Message
     ...    timeout=30s
 
 Verify Reset Password Link Sent Message
-    Wait For Elements State
-    ...    ${RESET_SUCCESS_HEADING}
-    ...    visible
-    ...    timeout=60s
+    Wait For Application Ready    ${RESET_SUCCESS_HEADING}
 
     Wait For Elements State
     ...    ${RESET_SUCCESS_MESSAGE}

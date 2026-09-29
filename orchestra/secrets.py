@@ -35,5 +35,18 @@ def scan_for_credentials(text: str) -> List[str]:
 
 
 def diff_contains_secrets(diff_text: str) -> List[str]:
-    """Scan a staged diff for credential markers; [] means no secrets staged."""
-    return scan_for_credentials(diff_text or "")
+    """Scan a staged diff for credential markers; [] means no secrets staged.
+
+    Only ADDED lines are inspected. A removed line is a deletion, not a leak, and
+    scanning it would permanently block the very commit that removes a hardcoded
+    credential - the one change a secret gate must always allow. Diff metadata
+    lines (+++/-/---) carry no file content and are skipped. Detection of an
+    ADDED secret is unchanged; whole-file content of a staged file is covered
+    independently by scan_for_credentials in the commit planner.
+    """
+    added = [
+        line[1:]
+        for line in (diff_text or "").splitlines()
+        if line.startswith("+") and not line.startswith("+++")
+    ]
+    return scan_for_credentials("\n".join(added))

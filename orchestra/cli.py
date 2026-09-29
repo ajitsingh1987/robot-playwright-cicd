@@ -10,6 +10,7 @@ import argparse
 import json
 import sys
 from pathlib import Path
+from typing import Any, Dict, Optional, Sequence
 
 from .adapters.git import GitAdapter
 from .change_intel import ChangeClassifier
@@ -128,12 +129,22 @@ def delivery_plan(
     requirement: str = "qa-automation",
     mode: str = "NEW_AUTOMATION",
     dry_run: bool = True,
+    test_file: str = "",
+    framework_files: Optional[Sequence[str]] = None,
+    page_objects: Optional[Sequence[str]] = None,
+    resources: Optional[Sequence[str]] = None,
+    variables: Optional[Sequence[str]] = None,
+    data_files: Optional[Sequence[str]] = None,
 ) -> int:
     """Dry-run the Commit Planner against the REAL git working tree (read-only).
 
     Builds the machine-readable CommitPlan and evaluates every mandatory commit
     gate, but NEVER stages, commits or pushes. This is the safe validation path
     for the autonomous git delivery flow before any real mutation.
+
+    `framework_files` declares delivery-framework paths (see
+    orchestra.change_intel.FRAMEWORK_PREFIXES) as support for this delivery so
+    the dry-run reflects exactly what the real `deliver` invocation would plan.
     """
     print(
         f"[delivery-plan] dry_run={dry_run} branch={branch} "
@@ -166,6 +177,12 @@ def delivery_plan(
         state=store.snapshot(),
         git=git,
         dry_run=dry_run,
+        test_file=test_file or None,
+        page_objects=list(page_objects or []) or None,
+        resources=list(resources or []) or None,
+        variables=list(variables or []) or None,
+        data_files=list(data_files or []) or None,
+        framework_files=list(framework_files or []) or None,
     )
     print("[delivery-plan] " + json.dumps(plan.to_dict(), indent=2, sort_keys=True))
     if plan.safe:
@@ -188,6 +205,11 @@ def deliver(
     execute: bool = False,
     remote: str = "origin",
     test_file: str = "",
+    framework_files: Optional[Sequence[str]] = None,
+    page_objects: Optional[Sequence[str]] = None,
+    resources: Optional[Sequence[str]] = None,
+    variables: Optional[Sequence[str]] = None,
+    data_files: Optional[Sequence[str]] = None,
 ) -> int:
     """PRODUCTION commit/push: CommitPlanner -> local_gate_fresh -> GitDelivery.
 
@@ -197,6 +219,12 @@ def deliver(
     commit + push happen ONLY when the plan is safe (LOCAL GREEN + fresh evidence +
     valid feature/fix branch + matching fingerprint). Any RED/stale/missing gate
     refuses the delivery.
+
+    `framework_files` declares delivery-framework paths (see
+    orchestra.change_intel.FRAMEWORK_PREFIXES) as support for this delivery. It is
+    the ONLY way an orchestra/ change can be committed, and an undeclared
+    orchestra/ change still classifies as UNRELATED and blocks the commit, so the
+    unrelated-file protection is unchanged.
     """
     store = StateStore.resume(run_id)
     if not store.resumed:
@@ -206,7 +234,19 @@ def deliver(
     if recorded is not None and not store.get("local_gate"):
         store.record("local_gate", recorded.to_dict())
 
-    plan_kwargs = {"test_file": test_file} if test_file else {}
+    plan_kwargs: Dict[str, Any] = {}
+    if test_file:
+        plan_kwargs["test_file"] = test_file
+    if page_objects:
+        plan_kwargs["page_objects"] = list(page_objects)
+    if resources:
+        plan_kwargs["resources"] = list(resources)
+    if variables:
+        plan_kwargs["variables"] = list(variables)
+    if data_files:
+        plan_kwargs["data_files"] = list(data_files)
+    if framework_files:
+        plan_kwargs["framework_files"] = list(framework_files)
     kernel = Kernel(store=store)
     attempt = kernel.deliver(
         requirement=requirement,
@@ -329,6 +369,18 @@ def main(argv=None) -> int:
     ])
     dp.add_argument("--no-dry-run", action="store_true",
                     help="dev/self-test only; never used for a real requirement")
+    dp.add_argument("--test-file", default="", help="requirement-owned test file")
+    dp.add_argument("--framework-file", action="append", default=[], metavar="PATH",
+                    help="declare a delivery-framework path (orchestra/...) as support; "
+                         "repeatable")
+    dp.add_argument("--page-object", action="append", default=[], metavar="PATH",
+                    help="page object this requirement owns; repeatable")
+    dp.add_argument("--resource", action="append", default=[], metavar="PATH",
+                    help="resource this requirement owns; repeatable")
+    dp.add_argument("--variable", action="append", default=[], metavar="PATH",
+                    help="variables file this requirement owns; repeatable")
+    dp.add_argument("--data-file", action="append", default=[], metavar="PATH",
+                    help="data file this requirement owns; repeatable")
 
     dl = sub.add_parser(
         "deliver",
@@ -341,6 +393,18 @@ def main(argv=None) -> int:
         "REGRESSION", "NEW_AUTOMATION", "AUTOMATION_ENHANCEMENT", "AUTOMATION_FIX",
     ])
     dl.add_argument("--test-file", default="", help="requirement-owned test file")
+    dl.add_argument("--page-object", action="append", default=[], metavar="PATH",
+                    help="page object this requirement owns; repeatable")
+    dl.add_argument("--resource", action="append", default=[], metavar="PATH",
+                    help="resource this requirement owns; repeatable")
+    dl.add_argument("--variable", action="append", default=[], metavar="PATH",
+                    help="variables file this requirement owns; repeatable")
+    dl.add_argument("--data-file", action="append", default=[], metavar="PATH",
+                    help="data file this requirement owns; repeatable")
+    dl.add_argument("--framework-file", action="append", default=[], metavar="PATH",
+                    help="declare a delivery-framework path (orchestra/...) as support "
+                         "for this delivery; repeatable. Without it an orchestra/ "
+                         "change is UNRELATED and blocks the commit.")
     dl.add_argument("--remote", default="origin")
     dl.add_argument("--execute", action="store_true",
                     help="perform a REAL commit + push when the plan is safe")
@@ -369,6 +433,12 @@ def main(argv=None) -> int:
             requirement=args.requirement,
             mode=args.mode,
             dry_run=True,
+            test_file=args.test_file,
+            framework_files=args.framework_file,
+            page_objects=args.page_object,
+            resources=args.resource,
+            variables=args.variable,
+            data_files=args.data_file,
         )
     if args.cmd == "deliver":
         return deliver(
@@ -378,6 +448,11 @@ def main(argv=None) -> int:
             execute=args.execute,
             remote=args.remote,
             test_file=args.test_file,
+            framework_files=args.framework_file,
+            page_objects=args.page_object,
+            resources=args.resource,
+            variables=args.variable,
+            data_files=args.data_file,
         )
     parser.print_help()
     return 0

@@ -2,6 +2,7 @@
 Library    Browser
 Variables    ../variables/urls.py
 Variables    ../data/orangehrm_employee_data.py
+Resource    ../resources/browser.resource
 
 *** Variables ***
 ${EMPLOYEE_FORM_SCOPE}          //div[contains(@class,"orangehrm-employee-form")]
@@ -48,10 +49,14 @@ Wait Until Add Employee Page Is Ready
     # readiness is only declared once the form is visible AND the overlay that
     # covers it has cleared. Gating on the overlay before the form exists would
     # pass trivially against the empty shell the SPA serves at commit time.
-    Wait For Elements State
-    ...    ${ADD_EMPLOYEE_HEADING}
-    ...    visible
-    ...    timeout=60s
+    #
+    # Wait For Application Ready is the bootstrap signal here, not a plain
+    # Wait For Elements State: a hung or aborted SPA bundle leaves the correct
+    # URL with a permanently blank body, so only the heading's own presence
+    # distinguishes "still booting" from "failed to boot", and only a reload
+    # recovers the stalled case. The field/save/overlay confirmations below stay
+    # as they are; they describe the form, not the bootstrap.
+    Wait For Application Ready    ${ADD_EMPLOYEE_HEADING}
 
     Wait For Elements State
     ...    ${FIRST_NAME_INPUT}
@@ -197,7 +202,10 @@ Click Add Employee Save
     ...    actually delivered.
     [Arguments]    ${max_attempts}=3    ${transition_timeout}=45s
 
-    FOR    ${attempt}    IN RANGE    1    ${max_attempts}
+    ${max_attempts}=    Convert To Integer    ${max_attempts}
+    ${attempt_limit}=    Evaluate    ${max_attempts} + 1
+
+    FOR    ${attempt}    IN RANGE    1    ${attempt_limit}
         Wait For No Loading Overlay    timeout=60s
         Wait For Elements State
         ...    ${SAVE_BUTTON}
@@ -218,6 +226,11 @@ Click Add Employee Save
 
         IF    ${produced_outcome}
             ${outcome}=    Get Save Transition Outcome
+            IF    "${outcome}" == "validated"
+                ${reason}=    Capture Save Rejection Reason
+                Log
+                ...    Save was rejected by the application. Validation messages: ${reason}
+            END
             ${confirmation}=    Catenate
             ...    Save submitted on attempt ${attempt} of ${max_attempts} and the application reported ${outcome}.
             Log    ${confirmation}
@@ -279,7 +292,7 @@ Get Save Transition Script
     ...    const usernameTaken = groups.some((group) => {
     ...    const label = group.querySelector('label');
     ...    return !!label
-    ...    && label.textContent.replace(/\s+/g, ' ').trim() === '${USERNAME_FIELD_LABEL}'
+    ...    && label.textContent.replace(/\\s+/g, ' ').trim() === '${USERNAME_FIELD_LABEL}'
     ...    && group.textContent.includes('${USERNAME_TAKEN_MESSAGE}');
     ...    });
     ...    if (!usernameTaken && rejected.length === 0) {
@@ -300,6 +313,50 @@ Get Save Transition Outcome
     ${outcome}=    Evaluate JavaScript    ${EMPTY}    ${script}
     RETURN    ${outcome}
 
+Get Employee Form Validation Messages
+    [Documentation]    Returns the application's own words for why it rejected
+    ...    the last submitted Add Employee form, as 'Label -> message' pairs
+    ...    joined by ' | '. Returns an empty string when the form carries no
+    ...    populated validation message.
+    ...
+    ...    This is the evidence for a rejected save. Without it a rejection
+    ...    surfaces only as the downstream success assertion timing out on a
+    ...    page that can no longer change, which hides the actual cause (for
+    ...    example an unrelated "Employee Id already exists" from the shared
+    ...    auto-increment). Scoped to ${EMPLOYEE_FORM_CSS} so a message from any
+    ...    other part of the layout cannot be reported as the form's verdict.
+    ${script}=    Catenate    SEPARATOR=
+    ...    () => {
+    ...    const form = document.querySelector('${EMPLOYEE_FORM_CSS}');
+    ...    if (!form) { return ''; }
+    ...    return Array.from(form.querySelectorAll('${INPUT_GROUP}'))
+    ...    .map((group) => {
+    ...    const message = group.querySelector('${FIELD_MESSAGE}');
+    ...    if (!message) { return ''; }
+    ...    const text = message.textContent.replace(/\\s+/g, ' ').trim();
+    ...    if (text === '') { return ''; }
+    ...    const label = group.querySelector('label');
+    ...    const name = label
+    ...    ? label.textContent.replace(/\\s+/g, ' ').trim()
+    ...    : '(unlabelled field)';
+    ...    return name + ' -> ' + text;
+    ...    })
+    ...    .filter((entry) => entry !== '')
+    ...    .join(' | ');
+    ...    }
+    ${messages}=    Evaluate JavaScript    ${EMPTY}    ${script}
+    RETURN    ${messages}
+
+Capture Save Rejection Reason
+    [Documentation]    Reads the application's rejection reason and records it
+    ...    for the success assertion. Run before returning from a save that the
+    ...    application classified as 'validated', so a save the application
+    ...    refused is reported with its actual cause instead of an opaque
+    ...    navigation timeout.
+    ${reason}=    Get Employee Form Validation Messages
+    Set Test Variable    ${SAVE_REJECTION_REASON}    ${reason}
+    RETURN    ${reason}
+
 Wait For Save Transition
     [Documentation]    Blocks until the application has committed to an outcome
     ...    for the last submitted Add Employee form: it either navigated away from
@@ -316,10 +373,31 @@ Wait For Save Transition
     ...    message=Save produced neither a navigation nor a validation message after ${timeout}
 
 Verify Employee Saved Successfully
-    Wait For Elements State
+    [Documentation]    Asserts the application accepted the Add Employee save:
+    ...    the Personal Details page is shown and the URL carries the personal
+    ...    details route.
+    ...
+    ...    The 90s wait and the URL assertion are unchanged. What changes is only
+    ...    the failure message: when the wait expires the reason the application
+    ...    recorded for refusing the save is reported, so a rejected save is
+    ...    diagnosable instead of surfacing as a bare navigation timeout. The
+    ...    assertions themselves are neither relaxed nor shortened.
+    ${saved}=    Run Keyword And Return Status
+    ...    Wait For Elements State
     ...    ${PERSONAL_DETAILS_HEADING}
     ...    visible
     ...    timeout=90s
+
+    IF    not ${saved}
+        ${reason}=    Get Variable Value    ${SAVE_REJECTION_REASON}    ${EMPTY}
+        ${detail}=    Set Variable
+        ...    The application rejected the Add Employee save and never navigated to Personal Details.
+        IF    "${reason}" != "${EMPTY}"
+            ${detail}=    Catenate
+            ...    The application rejected the Add Employee save and never navigated to Personal Details. Its validation messages were: ${reason}
+        END
+        Fail    ${detail}
+    END
 
     ${url}=    Get Url
     Should Contain

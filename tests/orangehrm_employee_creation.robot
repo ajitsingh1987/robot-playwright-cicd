@@ -26,6 +26,7 @@ Employee Can Be Created Without Login Details
     Go To Add Employee Page
     Enter Employee First Name    ${EMPLOYEE_FIRST_NAME_NO_LOGIN}
     Enter Employee Last Name    ${EMPLOYEE_LAST_NAME_NO_LOGIN}
+    Enter Employee Id    ${EMPLOYEE_ID_NO_LOGIN}
     Click Add Employee Save
     Verify Employee Saved Successfully
     Verify Employee Present In Employee List    ${EMPLOYEE_FIRST_NAME_NO_LOGIN}    ${EMPLOYEE_LAST_NAME_NO_LOGIN}
@@ -50,6 +51,7 @@ Employee Creation Requires First And Last Name
     Login With Credentials    ${ORANGEHRM_USERNAME}    ${ORANGEHRM_PASSWORD}
     Verify Dashboard Page Contains    Dashboard
     Go To Add Employee Page
+    Enter Employee Id    ${EMPLOYEE_ID_REQUIRED_NAMES}
     Click Add Employee Save
     Verify Required First Name Message
     Verify Required Last Name Message
@@ -61,6 +63,7 @@ Employee Creation Rejects Mismatched Passwords
     Go To Add Employee Page
     Enter Employee First Name    ${EMPLOYEE_FIRST_NAME_NO_LOGIN}
     Enter Employee Last Name    ${EMPLOYEE_LAST_NAME_NO_LOGIN}
+    Enter Employee Id    ${EMPLOYEE_ID_PASSWORD_MISMATCH}
     Enter Employee Username    ${MISMATCH_USERNAME}
     Enter Employee Password    ${EMPLOYEE_PASSWORD}
     Enter Confirm Employee Password    ${EMPLOYEE_PASSWORD_DIFFERENT}
@@ -74,6 +77,7 @@ Employee Creation Requires Login Details When Enabled
     Go To Add Employee Page
     Enter Employee First Name    ${EMPLOYEE_FIRST_NAME_NO_LOGIN}
     Enter Employee Last Name    ${EMPLOYEE_LAST_NAME_NO_LOGIN}
+    Enter Employee Id    ${EMPLOYEE_ID_LOGIN_DETAILS}
     Enter Employee Username    ${EMPTY}
     Enter Employee Password    ${EMPTY}
     Click Add Employee Save
@@ -87,6 +91,7 @@ Employee Creation Rejects Existing Username
     Go To Add Employee Page
     Enter Employee First Name    ${EMPLOYEE_FIRST_NAME_DUPLICATE}
     Enter Employee Last Name    ${EMPLOYEE_LAST_NAME_DUPLICATE}
+    Enter Employee Id    ${EMPLOYEE_ID_DUPLICATE_PRIMARY}
     Enter Employee Username    ${DUPLICATE_USERNAME}
     Enter Employee Password    ${EMPLOYEE_PASSWORD}
     Enter Confirm Employee Password    ${EMPLOYEE_PASSWORD}
@@ -95,6 +100,7 @@ Employee Creation Rejects Existing Username
     Go To Add Employee Page
     Enter Employee First Name    ${EMPLOYEE_FIRST_NAME_NO_LOGIN}
     Enter Employee Last Name    ${EMPLOYEE_LAST_NAME_NO_LOGIN}
+    Enter Employee Id    ${EMPLOYEE_ID_DUPLICATE_SECONDARY}
     Enter Employee Username    ${DUPLICATE_USERNAME}
     Enter Employee Password    ${EMPLOYEE_PASSWORD}
     Enter Confirm Employee Password    ${EMPLOYEE_PASSWORD}
@@ -108,6 +114,7 @@ Employee Creation Rejects Weak Password
     Go To Add Employee Page
     Enter Employee First Name    ${EMPLOYEE_FIRST_NAME_NO_LOGIN}
     Enter Employee Last Name    ${EMPLOYEE_LAST_NAME_NO_LOGIN}
+    Enter Employee Id    ${EMPLOYEE_ID_WEAK_PASSWORD}
     Enter Employee Username    ${WEAK_PASSWORD_USERNAME}
     Enter Employee Password    ${EMPLOYEE_PASSWORD_WEAK}
     Enter Confirm Employee Password    ${EMPLOYEE_PASSWORD_WEAK}

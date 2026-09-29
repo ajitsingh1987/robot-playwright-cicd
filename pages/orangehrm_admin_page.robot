@@ -2,6 +2,7 @@
 Library    Browser
 Variables    ../variables/urls.py
 Variables    ../data/orangehrm_admin_data.py
+Resource    ../resources/browser.resource
 
 *** Variables ***
 # ── Admin URLs ─────────────────────────────────────────────
@@ -42,7 +43,7 @@ Go To System Users Page
     Wait Until System Users Page Ready
 
 Wait Until System Users Page Ready
-    Wait For Elements State    ${SYSTEM_USERS_HEADING}    visible    timeout=60s
+    Wait For Application Ready    ${SYSTEM_USERS_HEADING}
 
 Verify System Users Page Displayed
     Wait Until System Users Page Ready
@@ -55,7 +56,7 @@ Go To Add System User Page
     Wait Until Add System User Page Ready
 
 Wait Until Add System User Page Ready
-    Wait For Elements State    ${ADD_USER_HEADING}    visible    timeout=60s
+    Wait For Application Ready    ${ADD_USER_HEADING}
     Wait For Elements State    ${SAVE_BUTTON}    visible    timeout=30s
 
 Verify Add System User Page Displayed
@@ -175,7 +176,7 @@ Verify Success Toast Displayed
     Wait For Elements State    ${SUCCESS_TOAST_MESSAGE}    visible    timeout=30s
 
 Verify Redirected To System Users List
-    Wait For Elements State    ${SYSTEM_USERS_HEADING}    visible    timeout=60s
+    Wait For Application Ready    ${SYSTEM_USERS_HEADING}
     ${url}=    Get Url
     Should Contain    ${url}    /admin/viewSystemUsers
 
@@ -225,7 +226,7 @@ Go To Job Titles Page
     Wait Until Job Titles Page Ready
 
 Wait Until Job Titles Page Ready
-    Wait For Elements State    ${JOB_TITLES_HEADING}    visible    timeout=60s
+    Wait For Application Ready    ${JOB_TITLES_HEADING}
 
 Verify Job Titles Page Displayed
     Wait Until Job Titles Page Ready
@@ -247,7 +248,7 @@ Go To Pay Grades Page
     Wait Until Pay Grades Page Ready
 
 Wait Until Pay Grades Page Ready
-    Wait For Elements State    ${PAY_GRADES_HEADING}    visible    timeout=60s
+    Wait For Application Ready    ${PAY_GRADES_HEADING}
 
 Verify Pay Grades Page Displayed
     Wait Until Pay Grades Page Ready
@@ -269,7 +270,7 @@ Go To Skills Page
     Wait Until Skills Page Ready
 
 Wait Until Skills Page Ready
-    Wait For Elements State    ${SKILLS_HEADING}    visible    timeout=60s
+    Wait For Application Ready    ${SKILLS_HEADING}
 
 Verify Skills Page Displayed
     Wait Until Skills Page Ready
@@ -291,7 +292,7 @@ Go To Locations Page
     Wait Until Locations Page Ready
 
 Wait Until Locations Page Ready
-    Wait For Elements State    ${LOCATIONS_HEADING}    visible    timeout=60s
+    Wait For Application Ready    ${LOCATIONS_HEADING}
 
 Verify Locations Page Displayed
     Wait Until Locations Page Ready

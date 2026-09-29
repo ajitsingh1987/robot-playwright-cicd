@@ -1,6 +1,7 @@
 *** Settings ***
 Library    Browser
 Variables    ../variables/urls.py
+Resource    ../resources/browser.resource
 
 *** Variables ***
 ${USER_DROPDOWN_TAB}       //span[contains(@class,"oxd-userdropdown-tab")]
@@ -29,10 +30,7 @@ Verify User Dropdown Menu Hidden
     ...    timeout=30s
 
 Click User Dropdown
-    Wait For Elements State
-    ...    ${USER_DROPDOWN_TAB}
-    ...    visible
-    ...    timeout=60s
+    Wait For Application Ready    ${USER_DROPDOWN_TAB}
 
     Click    ${USER_DROPDOWN_TAB}
 
@@ -56,11 +54,11 @@ Click Logout Menu Item
     Click    ${LOGOUT_MENU_ITEM}
 
 Wait Until Logout Is Complete
-    # Logout must end in the unauthenticated login state.
-    Wait For Elements State
-    ...    ${LOGIN_USERNAME_INPUT}
-    ...    visible
-    ...    timeout=60s
+    # Logout must end in the unauthenticated login state. The login view is the
+    # client-rendered SPA's most stall-prone bootstrap, so it is gated by the
+    # same recovering readiness wait used to reach the login page directly; the
+    # password field and URL assertions are unchanged.
+    Wait For Application Ready    ${LOGIN_USERNAME_INPUT}
 
     Wait For Elements State
     ...    ${LOGIN_PASSWORD_INPUT}
