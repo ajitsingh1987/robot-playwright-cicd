@@ -63,6 +63,14 @@ python -m venv .venv
 
 `rfbrowser init` downloads the Chromium build Robot Framework Browser drives.
 
+Allure CLI 2.43.0 must also be installed and available on `PATH` (for report
+generation and viewing):
+
+```powershell
+npm install -g allure-commandline@2.43.0
+allure --version
+```
+
 ## Local run
 
 ```text
@@ -75,11 +83,12 @@ python -m venv .venv
 
 With Allure results (the same listener Jenkins uses):
 
-```text
+```powershell
 .venv\Scripts\python -m robot --outputdir results\run ^
     --listener allure_robotframework:results\run\allure-results ^
     tests\orangehrm_employee_lifecycle.robot
-.venv\Scripts\allure generate results\run\allure-results -o allure-report --clean
+allure generate results\run\allure-results -o allure-report --clean
+allure open allure-report
 ```
 
 ## Dynamic test data
@@ -131,6 +140,29 @@ Robot writes `output.xml`, `log.html` and `report.html` under the chosen
 listener is enabled; `orchestra/ci_quality.py` (`python -m orchestra ci-gate`)
 parses the Robot totals and the Allure statuses and requires parity, so a
 reported GREEN always corresponds to a real executed run.
+
+To view the generated reports:
+
+```powershell
+start results\run\log.html
+start results\run\report.html
+allure open allure-report
+```
+
+## Known Regression Status
+
+- **Employee Lifecycle test (`tests/orangehrm_employee_lifecycle.robot`): PASS** on host and PASS in Docker (focused lifecycle evidence).
+- **Full host regression:** 42 passed, 1 failed, 0 skipped, **43 total**.
+- **Known unrelated failure:** `tests/orangehrm_forgot_password.robot` —
+  `Reset Password Sends Link For Unknown Username`. The OrangeHRM demo now
+  redirects to the reset-password failure page (`/auth/sendPasswordResetFailure`,
+  "Reset password link was not sent") instead of the success message the
+  existing test expects. This pre-existing test was **not modified** as part of
+  the employee lifecycle assignment.
+- **Full Docker regression was not executed.** Docker evidence covers only the
+  focused lifecycle suite plus framework gates.
+- The complete regression suite is **not GREEN**; the single failure is the
+  unrelated Forgot Password demo drift documented above.
 
 ## Assumptions and limitations
 
