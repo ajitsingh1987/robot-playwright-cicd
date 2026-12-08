@@ -26,14 +26,125 @@ results/     Robot Framework and Allure execution results
 
 Roadmap: `AGENTS.md` (project hard rules), `ARCHITECTURE.md` (Phase 1 baseline).
 
-## Local run
+Test ownership is one requirement per file:
+
+```text
+tests/orangehrm_login.robot                 Login
+tests/orangehrm_logout.robot                Logout
+tests/orangehrm_forgot_password.robot       Forgot password
+tests/orangehrm_admin.robot                 Admin / user management
+tests/orangehrm_employee_creation.robot     PIM employee creation
+tests/orangehrm_employee_lifecycle.robot    PIM employee lifecycle (create -> search -> update -> delete)
+```
+
+## Prerequisites
+
+- Python 3.12
+- Node.js (installed once for the Playwright browsers used by
+  `robotframework-browser`)
+- Network access to `https://opensource-demo.orangehrmlive.com`
+- Optional: Docker Desktop (container validation) and Jenkins (CI pipeline)
+
+Credentials are environment driven and fall back to the public demo account:
+
+```text
+ORANGEHRM_USERNAME       default: Admin
+ORANGEHRM_PASSWORD       default: admin123
+QA_EMPLOYEE_PASSWORD     default: QaCreate@1234
+```
+
+## Installation
 
 ```text
 python -m venv .venv
 .venv\Scripts\pip install -r requirements.txt
 .venv\Scripts\rfbrowser init
-.venv\Scripts\python -m robot --outputdir results tests
 ```
+
+`rfbrowser init` downloads the Chromium build Robot Framework Browser drives.
+
+## Local run
+
+```text
+:: whole regression suite
+.venv\Scripts\python -m robot --outputdir results tests
+
+:: one requirement
+.venv\Scripts\python -m robot --outputdir results tests\orangehrm_employee_lifecycle.robot
+```
+
+With Allure results (the same listener Jenkins uses):
+
+```text
+.venv\Scripts\python -m robot --outputdir results\run ^
+    --listener allure_robotframework:results\run\allure-results ^
+    tests\orangehrm_employee_lifecycle.robot
+.venv\Scripts\allure generate results\run\allure-results -o allure-report --clean
+```
+
+## Dynamic test data
+
+Every scenario owns the data it writes; nothing is hardcoded and nothing is
+shared with another run:
+
+- `data/orangehrm_employee_data.py` generates the employee-creation data from a
+  per-run millisecond stamp (`RUN_SUFFIX`) with a scenario-unique Employee Id
+  prefix (`QA`, `QP`, `QD`, `QS`, ...).
+- `data/orangehrm_employee_lifecycle_data.py` does the same for the lifecycle
+  requirement with the prefix `LC` and unique first/middle/last names.
+
+Why the Employee Id is owned: the public demo pre-fills the Employee Id field
+from a **globally shared** auto-incrementing counter, so saving the pre-filled
+value races every other writer of the demo ("Employee Id already exists"). The
+owned id removes that shared moving part, and the unique prefix keeps the record
+attributable to this run.
+
+## Employee lifecycle (CRUD) workflow
+
+`tests/orangehrm_employee_lifecycle.robot` drives one continuous session:
+
+```text
+login
+  -> PIM > Add Employee (first / middle / last name + runtime-owned Employee Id)
+  -> save
+  -> CAPTURE the persisted Employee Id from the Personal Details page
+  -> PIM > Employee List: filter by the captured Employee Id
+  -> assert exactly one matching row (Id + last name)
+  -> open the record via the row edit action
+  -> update the last name, assert the success toast
+  -> reload the page and assert the new last name is served back (persistence)
+  -> filter by the captured Employee Id again, assert the updated row
+  -> delete via the row delete action, confirm the dialog, assert the toast
+  -> filter by the captured Employee Id again, assert "No Records Found"
+```
+
+The captured Employee Id is stored in a Robot variable and reused for every
+search, update and delete, so a change in the generated id can never leave a
+step pointing at a stale value. Page objects live in
+`pages/orangehrm_employee_lifecycle_page.robot`; the creation form itself is
+reused from `pages/orangehrm_employee_creation_page.robot`.
+
+## Reporting
+
+Robot writes `output.xml`, `log.html` and `report.html` under the chosen
+`--outputdir`. Allure results are written when the `allure_robotframework`
+listener is enabled; `orchestra/ci_quality.py` (`python -m orchestra ci-gate`)
+parses the Robot totals and the Allure statuses and requires parity, so a
+reported GREEN always corresponds to a real executed run.
+
+## Assumptions and limitations
+
+- The target is the public OrangeHRM demo: it is slow, occasionally returns 504
+  and can fail SPA bootstrap silently. The framework waits on the application's
+  own signals (`Wait For Application Ready`, `Wait For No Loading Overlay`) and
+  uses no fixed sleeps; a hard server stall is still a test failure.
+- The lifecycle employee is created **without** login details on purpose: an
+  employee that owns a system user cannot be deleted before the user is.
+- The demo's Employee List is shared with other users, so assertions filter by
+  the owned Employee Id and assert an exact result count rather than matching by
+  name.
+- The `Allure` report is a view over executed artifacts; it is never generated
+  from assumptions.
 
 ## Framework / Phase 2 validation
 
